@@ -1,17 +1,14 @@
 # Crypto Market Pipeline
 
-Pipeline ETL que extrae precios de criptomonedas de la API pública de [CoinGecko](https://www.coingecko.com/en/api), los limpia con **pandas**, los guarda en **SQLite** y los muestra en un dashboard de **Streamlit**.
+Pipeline ETL that extract crypto currencies from a public API: [CoinGecko](https://www.coingecko.com/en/api), cleans it with **pandas**, saves them on **SQLite**.
+After that it uses an AI model to detect anomalys on the cryptos.
 
-> 🚧 Proyecto en construcción.
 
-## Estructura
 
-```
-├── src/crypto_pipeline/   # Código del pipeline
-├── tests/                 # Tests con pytest
-├── data/                  # Base de datos local (no se sube a Git)
-└── pyproject.toml         # Dependencias y configuración
-```
+
+## AI Model
+For this project im gonna use Insolation Forest
+
 
 ## Instalación
 
