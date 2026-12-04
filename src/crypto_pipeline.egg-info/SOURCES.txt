@@ -1,8 +1,0 @@
-README.md
-pyproject.toml
-src/crypto_pipeline/__init__.py
-src/crypto_pipeline.egg-info/PKG-INFO
-src/crypto_pipeline.egg-info/SOURCES.txt
-src/crypto_pipeline.egg-info/dependency_links.txt
-src/crypto_pipeline.egg-info/requires.txt
-src/crypto_pipeline.egg-info/top_level.txt
