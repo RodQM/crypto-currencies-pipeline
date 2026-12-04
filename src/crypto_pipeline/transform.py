@@ -61,6 +61,32 @@ def transform_markets(raw: list[dict]) -> pd.DataFrame:
     return df.sort_values("market_cap_rank").reset_index(drop=True)
 
 
+def transform_market_chart(raw: dict, coin_id: str) -> pd.DataFrame:
+    """Convierte la respuesta de /coins/{id}/market_chart en una fila por día."""
+    series = {}
+    for key, column in (
+        ("prices", "price"),
+        ("market_caps", "market_cap"),
+        ("total_volumes", "total_volume"),
+    ):
+        if key not in raw:
+            raise ValueError(f"Falta '{key}' en los datos de la API")
+        # Cada elemento es [timestamp_en_milisegundos, valor].
+        s = pd.DataFrame(raw[key], columns=["timestamp", column]).set_index("timestamp")[column]
+        series[column] = s
+
+    df = pd.DataFrame(series).reset_index()
+    df["date"] = pd.to_datetime(df["timestamp"], unit="ms", utc=True).dt.normalize()
+
+    # La API añade un último punto con la hora actual (día incompleto):
+    # nos quedamos con el primer punto de cada día, el de las 00:00 UTC.
+    df = df.sort_values("timestamp").drop_duplicates(subset="date", keep="first")
+    df = df.dropna(subset=["price"])
+
+    df.insert(0, "coin_id", coin_id)
+    return df[["coin_id", "date", "price", "market_cap", "total_volume"]].reset_index(drop=True)
+
+
 if __name__ == "__main__":
     from crypto_pipeline.extract import fetch_markets
 

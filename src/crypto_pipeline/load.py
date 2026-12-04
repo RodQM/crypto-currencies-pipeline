@@ -56,11 +56,15 @@ def _to_rows(df: pd.DataFrame) -> list[tuple]:
     for col in ("last_updated", "extracted_at"):
         out[col] = out[col].map(lambda ts: ts.isoformat())
 
-    # Pasar a tipos nativos de Python y cambiar NaN/NA por None (NULL en SQL).
-    out = out.astype(object).where(out.notna(), None)
+    return _native_rows(out)
+
+
+def _native_rows(df: pd.DataFrame) -> list[tuple]:
+    """Pasa a tipos nativos de Python y cambia NaN/NA por None (NULL en SQL)."""
+    df = df.astype(object).where(df.notna(), None)
     return [
         tuple(v.item() if hasattr(v, "item") else v for v in row)
-        for row in out.itertuples(index=False, name=None)
+        for row in df.itertuples(index=False, name=None)
     ]
 
 
@@ -75,3 +79,57 @@ def load_snapshots(df: pd.DataFrame, db_path: Path = DEFAULT_DB_PATH) -> int:
             before = conn.total_changes
             conn.executemany(INSERT_SQL, rows)
             return conn.total_changes - before
+
+
+# --- Histórico diario (para el modelo de IA) ---------------------------------
+
+CREATE_HISTORY_SQL = """
+CREATE TABLE IF NOT EXISTS price_history (
+    coin_id       TEXT NOT NULL,
+    date          TEXT NOT NULL,
+    price         REAL NOT NULL,
+    market_cap    REAL,
+    total_volume  REAL,
+    PRIMARY KEY (coin_id, date)
+);
+"""
+
+# "Upsert": inserta la fila o, si ya existe ese día, actualiza sus valores.
+UPSERT_HISTORY_SQL = """
+INSERT INTO price_history (coin_id, date, price, market_cap, total_volume)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (coin_id, date) DO UPDATE SET
+    price        = excluded.price,
+    market_cap   = excluded.market_cap,
+    total_volume = excluded.total_volume;
+"""
+
+
+def load_price_history(df: pd.DataFrame, db_path: Path = DEFAULT_DB_PATH) -> int:
+    """Guarda el histórico diario y devuelve cuántas filas se insertaron o actualizaron."""
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    out = df[["coin_id", "date", "price", "market_cap", "total_volume"]].copy()
+    out["date"] = out["date"].dt.strftime("%Y-%m-%d")
+    rows = _native_rows(out)
+
+    with closing(sqlite3.connect(db_path)) as conn:
+        with conn:
+            conn.execute(CREATE_HISTORY_SQL)
+            before = conn.total_changes
+            conn.executemany(UPSERT_HISTORY_SQL, rows)
+            return conn.total_changes - before
+
+
+def read_price_history(coin_id: str | None = None, db_path: Path = DEFAULT_DB_PATH) -> pd.DataFrame:
+    """Lee el histórico de la base de datos (de una moneda o de todas)."""
+    query = "SELECT * FROM price_history"
+    params: tuple = ()
+    if coin_id is not None:
+        query += " WHERE coin_id = ?"
+        params = (coin_id,)
+    query += " ORDER BY coin_id, date"
+
+    with closing(sqlite3.connect(db_path)) as conn:
+        df = pd.read_sql_query(query, conn, params=params)
+    df["date"] = pd.to_datetime(df["date"], utc=True)
+    return df
