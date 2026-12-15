@@ -3,10 +3,13 @@
 [![CI](https://github.com/RodQM/crypto-currencies-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/RodQM/crypto-currencies-pipeline/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://crypto-currencies-pipeline-k85tnu2c7vyglt8mbpa9ff.streamlit.app)
 
 An end-to-end data project that pulls cryptocurrency market data from the [CoinGecko API](https://www.coingecko.com/en/api), cleans it with **pandas**, stores it in **SQLite**, finds unusual market days with an **Isolation Forest** model (scikit-learn), and shows the results in an interactive **Streamlit** dashboard.
 
-![Dashboard screenshot](docs/dashboard.png)
+**▶ Live demo: [crypto-currencies-pipeline-k85tnu2c7vyglt8mbpa9ff.streamlit.app](https://crypto-currencies-pipeline-k85tnu2c7vyglt8mbpa9ff.streamlit.app)**, no installation needed. The data is updated every day.
+
+[![Dashboard screenshot](docs/dashboard.png)](https://crypto-currencies-pipeline-k85tnu2c7vyglt8mbpa9ff.streamlit.app)
 
 ## Highlights
 
@@ -168,7 +171,7 @@ ruff format --check .
 
 ## Deploy
 
-The dashboard is ready for [Streamlit Community Cloud](https://streamlit.io/cloud): create a new app from this repository with `app.py` as the entry point. `requirements.txt` installs the project and its dependencies. The database is not stored in Git, so the deployed app asks to download the data on its first run.
+The [live demo](https://crypto-currencies-pipeline-k85tnu2c7vyglt8mbpa9ff.streamlit.app) runs on [Streamlit Community Cloud](https://streamlit.io/cloud). To deploy your own copy, create a new app from this repository with `app.py` as the entry point. `requirements.txt` installs the project and its dependencies. On startup the app loads the daily dataset from the `data` branch, so visitors see the top 10 without any call to the CoinGecko API.
 
 To use an API key there, add it under the app's **Settings → Secrets**:
 
@@ -206,7 +209,7 @@ The daily data job also accepts an optional key: add it as a repository secret n
 - [x] Interactive dashboard with Streamlit and Plotly
 - [x] CI with GitHub Actions and ruff
 - [x] Configurable coins (top 10 by default, add any coin from the dashboard)
-- [ ] Public deployment on Streamlit Community Cloud
+- [x] Public deployment on [Streamlit Community Cloud](https://crypto-currencies-pipeline-k85tnu2c7vyglt8mbpa9ff.streamlit.app)
 - [x] Scheduled daily data refresh (GitHub Actions → `data` branch)
 
 ## License
