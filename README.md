@@ -264,7 +264,7 @@ The daily data job also accepts an optional key: add it as a repository secret n
 - [x] Public deployment on [Streamlit Community Cloud](https://crypto-currencies-pipeline-k85tnu2c7vyglt8mbpa9ff.streamlit.app)
 - [x] Scheduled daily data refresh (GitHub Actions → `data` branch)
 - [x] Command line tool (`crypto-anomalies`)
-- [ ] Publish on PyPI (`pip install`)
+- [x] Published on [PyPI](https://pypi.org/project/crypto-anomaly-detector/) (`pip install crypto-anomaly-detector`)
 
 ## License
 
