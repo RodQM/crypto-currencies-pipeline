@@ -1,4 +1,4 @@
-# Crypto Market Pipeline
+# Crypto Market Anomalies Detector
 
 [![CI](https://github.com/RodQM/Crypto_currencys_AI/actions/workflows/ci.yml/badge.svg)](https://github.com/RodQM/Crypto_currencys_AI/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)
