@@ -1,6 +1,6 @@
 """Etapa 2 - Transform: limpia los datos crudos de la API y los convierte en un DataFrame."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pandas as pd
 
@@ -55,7 +55,7 @@ def transform_markets(raw: list[dict]) -> pd.DataFrame:
     df = df.drop_duplicates(subset="id")
 
     # 6. Registrar cuándo extrajimos los datos (clave para el histórico).
-    df["extracted_at"] = datetime.now(timezone.utc)
+    df["extracted_at"] = datetime.now(UTC)
 
     # 7. Ordenar y reiniciar el índice.
     return df.sort_values("market_cap_rank").reset_index(drop=True)

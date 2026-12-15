@@ -73,12 +73,13 @@ def load_snapshots(df: pd.DataFrame, db_path: Path = DEFAULT_DB_PATH) -> int:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     rows = _to_rows(df)
 
-    with closing(sqlite3.connect(db_path)) as conn:
-        with conn:  # abre una transacción: commit si todo va bien, rollback si falla
-            conn.execute(CREATE_TABLE_SQL)
-            before = conn.total_changes
-            conn.executemany(INSERT_SQL, rows)
-            return conn.total_changes - before
+    # `closing` cierra la conexión; `conn` abre una transacción (commit si todo va bien,
+    # rollback si falla).
+    with closing(sqlite3.connect(db_path)) as conn, conn:
+        conn.execute(CREATE_TABLE_SQL)
+        before = conn.total_changes
+        conn.executemany(INSERT_SQL, rows)
+        return conn.total_changes - before
 
 
 # --- Histórico diario (para el modelo de IA) ---------------------------------
@@ -112,12 +113,11 @@ def load_price_history(df: pd.DataFrame, db_path: Path = DEFAULT_DB_PATH) -> int
     out["date"] = out["date"].dt.strftime("%Y-%m-%d")
     rows = _native_rows(out)
 
-    with closing(sqlite3.connect(db_path)) as conn:
-        with conn:
-            conn.execute(CREATE_HISTORY_SQL)
-            before = conn.total_changes
-            conn.executemany(UPSERT_HISTORY_SQL, rows)
-            return conn.total_changes - before
+    with closing(sqlite3.connect(db_path)) as conn, conn:
+        conn.execute(CREATE_HISTORY_SQL)
+        before = conn.total_changes
+        conn.executemany(UPSERT_HISTORY_SQL, rows)
+        return conn.total_changes - before
 
 
 def read_price_history(coin_id: str | None = None, db_path: Path = DEFAULT_DB_PATH) -> pd.DataFrame:
@@ -129,7 +129,9 @@ def read_price_history(coin_id: str | None = None, db_path: Path = DEFAULT_DB_PA
         params = (coin_id,)
     query += " ORDER BY coin_id, date"
 
+    db_path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(db_path)) as conn:
+        conn.execute(CREATE_HISTORY_SQL)  # si la tabla aún no existe, devuelve 0 filas
         df = pd.read_sql_query(query, conn, params=params)
     df["date"] = pd.to_datetime(df["date"], utc=True)
     return df

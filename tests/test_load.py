@@ -54,5 +54,6 @@ def test_missing_values_are_stored_as_null(tmp_path, raw_markets):
 
     load_snapshots(transform_markets(raw_markets), db_path)
 
-    rows = _query(db_path, "SELECT market_cap_rank FROM market_snapshots WHERE coin_id = 'ethereum'")
+    sql = "SELECT market_cap_rank FROM market_snapshots WHERE coin_id = 'ethereum'"
+    rows = _query(db_path, sql)
     assert rows == [(None,)]

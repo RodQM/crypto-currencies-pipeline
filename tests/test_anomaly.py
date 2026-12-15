@@ -3,8 +3,17 @@
 import numpy as np
 import pandas as pd
 import pytest
+import requests
 
-from crypto_pipeline.anomaly import FEATURES, build_features, detect_anomalies
+from crypto_pipeline import anomaly
+from crypto_pipeline.anomaly import (
+    FEATURES,
+    add_market_events,
+    analyze,
+    build_features,
+    detect_anomalies,
+    update_history,
+)
 from crypto_pipeline.load import load_price_history, read_price_history
 from crypto_pipeline.transform import transform_market_chart
 
@@ -17,9 +26,11 @@ def raw_chart() -> dict:
     t0 = 1_764_892_800_000  # 2025-12-05 00:00 UTC
     times = [t0, t0 + DAY_MS, t0 + 2 * DAY_MS, t0 + 2 * DAY_MS + 3_600_000]
     return {
-        "prices": [[t, p] for t, p in zip(times, [100.0, 110.0, 105.0, 999.0])],
-        "market_caps": [[t, p * 1000] for t, p in zip(times, [100.0, 110.0, 105.0, 999.0])],
-        "total_volumes": [[t, v] for t, v in zip(times, [50.0, 60.0, 55.0, 70.0])],
+        "prices": [[t, p] for t, p in zip(times, [100.0, 110.0, 105.0, 999.0], strict=True)],
+        "market_caps": [
+            [t, p * 1000] for t, p in zip(times, [100.0, 110.0, 105.0, 999.0], strict=True)
+        ],
+        "total_volumes": [[t, v] for t, v in zip(times, [50.0, 60.0, 55.0, 70.0], strict=True)],
     }
 
 
@@ -49,7 +60,8 @@ def test_market_chart_one_row_per_day(raw_chart):
     df = transform_market_chart(raw_chart, "testcoin")
 
     assert len(df) == 3
-    assert df["price"].tolist() == [100.0, 110.0, 105.0]  # el punto 999 (día incompleto) se descarta
+    # El punto 999 (día incompleto) se descarta.
+    assert df["price"].tolist() == [100.0, 110.0, 105.0]
     assert (df["coin_id"] == "testcoin").all()
     assert str(df["date"].dt.tz) == "UTC"
 
@@ -115,3 +127,73 @@ def test_results_are_reproducible():
     b = detect_anomalies(features, random_state=1)
 
     pd.testing.assert_series_equal(a["anomaly_score"], b["anomaly_score"])
+
+
+def test_zero_volume_day_does_not_break_the_model():
+    history = make_history(days=100)
+    history.loc[60, "total_volume"] = 0  # log(0) = -inf
+
+    features = build_features(history)
+    result = detect_anomalies(features)
+
+    assert np.isfinite(features[FEATURES]).all().all()
+    assert history.loc[60, "date"] not in set(features["date"])  # ese día se descarta
+    assert len(result) == len(features)
+
+
+# --- analyze / eventos de mercado --------------------------------------------
+
+
+def test_analyze_returns_empty_frame_without_data(tmp_path):
+    result = analyze(["bitcoin"], db_path=tmp_path / "empty.db")
+
+    assert result.empty
+    assert {"anomaly_score", "is_anomaly", "market_event"} <= set(result.columns)
+
+
+def test_analyze_flags_crash_shared_by_several_coins(tmp_path):
+    db_path = tmp_path / "test.db"
+    for coin_id, seed_shift in [("coin_a", 0), ("coin_b", 1)]:
+        history = make_history(days=200, spike_day=150).assign(coin_id=coin_id)
+        history["price"] *= 1 + seed_shift  # precios distintos, mismo día de pánico
+        load_price_history(history, db_path)
+
+    result = analyze(["coin_a", "coin_b"], db_path=db_path)
+
+    crash = result[result["date"] == make_history(200).loc[150, "date"]]
+    assert crash["market_event"].all()
+    assert (crash["coins_anomalous"] == 2).all()
+
+
+def test_add_market_events_needs_at_least_two_coins():
+    day1, day2 = pd.Timestamp("2026-01-01", tz="UTC"), pd.Timestamp("2026-01-02", tz="UTC")
+    results = pd.DataFrame(
+        {
+            "coin_id": ["a", "b", "a", "b"],
+            "date": [day1, day1, day2, day2],
+            "is_anomaly": [True, True, True, False],
+        }
+    )
+
+    out = add_market_events(results)
+
+    assert out["coins_anomalous"].tolist() == [2, 2, 1, 1]
+    assert out["market_event"].tolist() == [True, True, False, False]
+
+
+# --- update_history ----------------------------------------------------------
+
+
+def test_update_history_continues_when_a_coin_fails(monkeypatch, tmp_path, raw_chart):
+    def fake_fetch(coin_id):
+        if coin_id == "broken":
+            raise requests.HTTPError("429 Too Many Requests")
+        return raw_chart
+
+    monkeypatch.setattr(anomaly, "fetch_market_chart", fake_fetch)
+    db_path = tmp_path / "test.db"
+
+    failed = update_history(["broken", "testcoin"], db_path=db_path, pause=0)
+
+    assert failed == ["broken"]
+    assert len(read_price_history("testcoin", db_path)) == 3
