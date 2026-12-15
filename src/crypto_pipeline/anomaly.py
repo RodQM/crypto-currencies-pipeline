@@ -1,6 +1,7 @@
 """Etapa 5 - IA: detección de anomalías en el mercado con Isolation Forest."""
 
 import logging
+import math
 import time
 from pathlib import Path
 
@@ -11,13 +12,32 @@ from sklearn.ensemble import IsolationForest
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from crypto_pipeline.extract import fetch_market_chart
-from crypto_pipeline.load import DEFAULT_DB_PATH, load_price_history, read_price_history
+from crypto_pipeline.extract import fetch_market_chart, fetch_markets
+from crypto_pipeline.load import (
+    DEFAULT_DB_PATH,
+    load_coins,
+    load_price_history,
+    read_price_history,
+)
 from crypto_pipeline.transform import transform_market_chart
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_COINS = ["bitcoin", "ethereum", "solana", "ripple", "binancecoin"]
+# Top 10 por capitalización de mercado (CoinGecko, diciembre de 2026), sin stablecoins ni
+# activos anclados a ~1 USD (Tether, USDC, Figure Heloc): su precio casi no se mueve, así que
+# el modelo no aprendería nada útil de ellos. Se usan los ids de CoinGecko.
+DEFAULT_COINS = [
+    "bitcoin",
+    "ethereum",
+    "binancecoin",
+    "ripple",
+    "solana",
+    "tron",
+    "hyperliquid",
+    "zcash",
+    "leo-token",
+    "dogecoin",
+]
 
 FEATURES = ["return_1d", "volatility_7d", "volume_ratio_30d", "price_vs_ma_30d"]
 
@@ -92,13 +112,28 @@ def update_history(
 ) -> list[str]:
     """Descarga el histórico de cada moneda y lo guarda en la base de datos.
 
+    Primero guarda el nombre y el símbolo de las monedas (y descarta los ids que no existen).
     Si una moneda falla (p. ej. límite de peticiones), se registra y se sigue con las demás.
     Devuelve la lista de monedas que fallaron.
     """
     failed = []
-    for i, coin_id in enumerate(coins):
-        if i > 0:
-            time.sleep(pause)  # respetar el límite de peticiones de la API gratuita
+    try:
+        markets = fetch_markets(ids=list(coins))
+        if markets:
+            catalog = pd.DataFrame(markets)[["id", "symbol", "name"]]
+            load_coins(catalog.assign(symbol=catalog["symbol"].str.upper()), db_path)
+        found = {m["id"] for m in markets}
+        for coin_id in coins:
+            if coin_id not in found:
+                logger.error("La moneda '%s' no existe en CoinGecko, se omite.", coin_id)
+                failed.append(coin_id)
+        coins = [c for c in coins if c in found]
+    except requests.RequestException as exc:
+        # Sin catálogo seguimos igual: el dashboard mostrará el id en lugar del nombre.
+        logger.warning("No se pudo obtener el catálogo de monedas: %s", exc)
+
+    for coin_id in coins:
+        time.sleep(pause)  # respetar el límite de peticiones de la API gratuita
         logger.info("Descargando histórico de %s...", coin_id)
         try:
             df = transform_market_chart(fetch_market_chart(coin_id), coin_id)
@@ -119,8 +154,8 @@ def analyze(
     """Ejecuta el modelo para cada moneda y devuelve todos los resultados juntos.
 
     Añade `coins_anomalous`: cuántas monedas fueron anómalas ese mismo día.
-    Si vale 2 o más, el día se marca como evento de todo el mercado (`market_event`).
-    Si no hay datos, devuelve un DataFrame vacío.
+    Si llega al umbral de `market_event_threshold`, el día se marca como evento de todo el
+    mercado (`market_event`). Si no hay datos, devuelve un DataFrame vacío.
     """
     results = []
     for coin_id in coins:
@@ -135,7 +170,17 @@ def analyze(
 
     if not results:
         return pd.DataFrame(columns=RESULT_COLUMNS)
-    return add_market_events(pd.concat(results, ignore_index=True))
+    min_coins = market_event_threshold(len(results))
+    return add_market_events(pd.concat(results, ignore_index=True), min_coins=min_coins)
+
+
+def market_event_threshold(n_coins: int) -> int:
+    """Cuántas monedas anómalas el mismo día hacen falta para hablar de evento de mercado.
+
+    Un 25% de las monedas analizadas, y como mínimo 2. Con 5 monedas basta con 2;
+    con 10 hacen falta 3. Si no, con muchas monedas habría coincidencias por puro azar.
+    """
+    return max(2, math.ceil(n_coins / 4))
 
 
 def add_market_events(results: pd.DataFrame, min_coins: int = 2) -> pd.DataFrame:
@@ -152,7 +197,9 @@ if __name__ == "__main__":
         format="%(asctime)s | %(levelname)s | %(message)s",
         datefmt="%H:%M:%S",
     )
-    update_history()
+    failed = update_history()
+    if failed:
+        print(f"\nAviso: no se pudieron descargar {', '.join(failed)} (se usan datos guardados).")
     results = analyze()
     if results.empty:
         raise SystemExit("No hay datos para analizar.")
@@ -167,7 +214,8 @@ if __name__ == "__main__":
     top["volume_ratio_30d"] = np.exp(top["volume_ratio_30d"]).map("x{:.1f}".format)
     print(top.to_string(index=False))
 
+    threshold = market_event_threshold(results["coin_id"].nunique())
     events = results[results["market_event"]].groupby("date")["coin_id"].apply(", ".join)
-    print(f"\n{events.size} días con evento de mercado (2+ monedas anómalas a la vez):")
+    print(f"\n{events.size} días con evento de mercado ({threshold}+ monedas anómalas a la vez):")
     for date, coins in events.items():
         print(f"  {date:%Y-%m-%d}: {coins}")

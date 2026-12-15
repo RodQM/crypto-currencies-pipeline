@@ -135,3 +135,48 @@ def read_price_history(coin_id: str | None = None, db_path: Path = DEFAULT_DB_PA
         df = pd.read_sql_query(query, conn, params=params)
     df["date"] = pd.to_datetime(df["date"], utc=True)
     return df
+
+
+# --- Catálogo de monedas (nombre y símbolo para mostrar) ---------------------
+
+CREATE_COINS_SQL = """
+CREATE TABLE IF NOT EXISTS coins (
+    coin_id  TEXT PRIMARY KEY,
+    symbol   TEXT NOT NULL,
+    name     TEXT NOT NULL
+);
+"""
+
+UPSERT_COINS_SQL = """
+INSERT INTO coins (coin_id, symbol, name) VALUES (?, ?, ?)
+ON CONFLICT (coin_id) DO UPDATE SET symbol = excluded.symbol, name = excluded.name;
+"""
+
+
+def load_coins(df: pd.DataFrame, db_path: Path = DEFAULT_DB_PATH) -> None:
+    """Guarda (o actualiza) el nombre y el símbolo de cada moneda.
+
+    Acepta la salida de `transform_markets` (columna `id`) o una columna `coin_id`.
+    """
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    out = df.rename(columns={"id": "coin_id"})[["coin_id", "symbol", "name"]]
+    with closing(sqlite3.connect(db_path)) as conn, conn:
+        conn.execute(CREATE_COINS_SQL)
+        conn.executemany(UPSERT_COINS_SQL, _native_rows(out))
+
+
+def read_coins(db_path: Path = DEFAULT_DB_PATH) -> pd.DataFrame:
+    """Devuelve el catálogo de monedas guardadas (coin_id, symbol, name)."""
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(db_path)) as conn:
+        conn.execute(CREATE_COINS_SQL)
+        return pd.read_sql_query("SELECT * FROM coins ORDER BY coin_id", conn)
+
+
+def stored_coin_ids(db_path: Path = DEFAULT_DB_PATH) -> list[str]:
+    """Monedas que ya tienen histórico en la base de datos."""
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(db_path)) as conn:
+        conn.execute(CREATE_HISTORY_SQL)
+        rows = conn.execute("SELECT DISTINCT coin_id FROM price_history ORDER BY coin_id")
+        return [r[0] for r in rows]

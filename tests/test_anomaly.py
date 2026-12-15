@@ -12,9 +12,10 @@ from crypto_pipeline.anomaly import (
     analyze,
     build_features,
     detect_anomalies,
+    market_event_threshold,
     update_history,
 )
-from crypto_pipeline.load import load_price_history, read_price_history
+from crypto_pipeline.load import load_price_history, read_coins, read_price_history
 from crypto_pipeline.transform import transform_market_chart
 
 DAY_MS = 86_400_000
@@ -184,16 +185,58 @@ def test_add_market_events_needs_at_least_two_coins():
 # --- update_history ----------------------------------------------------------
 
 
-def test_update_history_continues_when_a_coin_fails(monkeypatch, tmp_path, raw_chart):
-    def fake_fetch(coin_id):
+@pytest.fixture
+def fake_api(monkeypatch, raw_chart):
+    """Simula CoinGecko: existen 'testcoin' y 'broken'; 'broken' falla al pedir el histórico."""
+    catalog = {
+        "testcoin": {"id": "testcoin", "symbol": "tst", "name": "Test Coin"},
+        "broken": {"id": "broken", "symbol": "brk", "name": "Broken Coin"},
+    }
+
+    def fake_markets(ids):
+        return [catalog[c] for c in ids if c in catalog]
+
+    def fake_chart(coin_id):
         if coin_id == "broken":
             raise requests.HTTPError("429 Too Many Requests")
         return raw_chart
 
-    monkeypatch.setattr(anomaly, "fetch_market_chart", fake_fetch)
+    monkeypatch.setattr(anomaly, "fetch_markets", fake_markets)
+    monkeypatch.setattr(anomaly, "fetch_market_chart", fake_chart)
+
+
+def test_update_history_continues_when_a_coin_fails(fake_api, tmp_path):
     db_path = tmp_path / "test.db"
 
     failed = update_history(["broken", "testcoin"], db_path=db_path, pause=0)
 
     assert failed == ["broken"]
     assert len(read_price_history("testcoin", db_path)) == 3
+
+
+def test_update_history_saves_names_and_skips_unknown_coins(fake_api, tmp_path):
+    db_path = tmp_path / "test.db"
+
+    failed = update_history(["testcoin", "does-not-exist"], db_path=db_path, pause=0)
+
+    assert failed == ["does-not-exist"]
+    assert read_coins(db_path).to_dict("records") == [
+        {"coin_id": "testcoin", "symbol": "TST", "name": "Test Coin"}
+    ]
+
+
+def test_update_history_works_without_catalog(monkeypatch, tmp_path, raw_chart):
+    def markets_down(ids):
+        raise requests.ConnectionError("no internet")
+
+    monkeypatch.setattr(anomaly, "fetch_markets", markets_down)
+    monkeypatch.setattr(anomaly, "fetch_market_chart", lambda coin_id: raw_chart)
+
+    failed = update_history(["testcoin"], db_path=tmp_path / "test.db", pause=0)
+
+    assert failed == []
+
+
+@pytest.mark.parametrize(("n_coins", "expected"), [(1, 2), (5, 2), (8, 2), (10, 3), (20, 5)])
+def test_market_event_threshold_grows_with_number_of_coins(n_coins, expected):
+    assert market_event_threshold(n_coins) == expected

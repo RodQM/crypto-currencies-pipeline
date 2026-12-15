@@ -13,10 +13,11 @@ An end-to-end data project that pulls cryptocurrency market data from the [CoinG
 - **ETL pipeline:** extract, transform and load steps as separate, testable modules.
 - **Idempotent loading:** running the pipeline twice never duplicates rows. Snapshots use `INSERT OR IGNORE` and the daily history uses an upsert (`ON CONFLICT ... DO UPDATE`).
 - **Anomaly detection without labels:** an Isolation Forest scores every day of the last year for each coin, so crashes, rallies and volume spikes stand out without anyone labelling them first.
-- **Market-wide events:** when two or more coins are anomalous on the same day, the day is marked as an event affecting the whole market, not just one coin.
-- **Resilient:** if the API fails for one coin (for example, rate limits), the download logs the error and continues with the rest. Days with zero trading volume are dropped from the model so they cannot break it.
+- **Any coin you want:** analyzes the top 10 coins by market cap out of the box, and the dashboard lets you remove coins or add any coin listed on CoinGecko.
+- **Market-wide events:** when at least a quarter of the analyzed coins (minimum 2) are anomalous on the same day, the day is marked as an event affecting the whole market, not just one coin.
+- **Resilient:** when CoinGecko's rate limit kicks in, requests are retried automatically with increasing waits. If a coin still fails, the download logs it and continues with the rest. Days with zero trading volume are dropped so they cannot break the model.
 - **Interactive dashboard:** price chart with the anomalous days marked, a heatmap of anomaly scores for every coin, and a sortable table.
-- **Quality checks:** 29 pytest tests (offline, on synthetic data and temporary databases), ruff for linting and formatting, and GitHub Actions running everything on Python 3.11–3.13.
+- **Quality checks:** 43 pytest tests (offline, on synthetic data and temporary databases), ruff for linting and formatting, and GitHub Actions running everything on Python 3.11–3.13.
 
 ## How it works
 
@@ -29,11 +30,11 @@ CoinGecko API ──► extract.py ──► transform.py ──► load.py ─�
 
 | Stage | Module | What it does |
 |---|---|---|
-| Extract | `extract.py` | Calls `/coins/markets` (current snapshot) and `/coins/{id}/market_chart` (365 days of daily history). |
+| Extract | `extract.py` | Calls `/coins/markets` (snapshot and coin names), `/coins/{id}/market_chart` (365 days of daily history) and `/search`. Retries on rate limits and sends an optional API key. |
 | Transform | `transform.py` | Checks the API response, keeps the useful columns, sets data types, removes duplicates and drops the incomplete current day. |
-| Load | `load.py` | Writes to two SQLite tables, `market_snapshots` and `price_history`, inside transactions. |
+| Load | `load.py` | Writes to three SQLite tables, `market_snapshots`, `price_history` and `coins`, inside transactions. |
 | Model | `anomaly.py` | Builds features, then trains one Isolation Forest per coin, gives each day an anomaly score and marks market-wide events. |
-| Dashboard | `app.py` | Streamlit and Plotly front end, with a button to refresh the data from CoinGecko. |
+| Dashboard | `app.py` | Streamlit and Plotly front end: choose the coins, add new ones, tune the model and refresh the data. |
 
 ### Features used by the model
 
@@ -46,19 +47,34 @@ CoinGecko API ──► extract.py ──► transform.py ──► load.py ─�
 
 The features are standardized (`StandardScaler`) before they go into the model. `contamination=0.03` flags about 3% of days, roughly 11 per coin per year. You can change this value with a slider in the dashboard.
 
+## Coins analyzed
+
+By default, the top 10 coins by market cap on CoinGecko (December 2026), **excluding stablecoins and assets pegged to ~1 USD** (Tether, USDC, Figure Heloc). Their price barely moves, so the model would learn nothing useful from them:
+
+Bitcoin · Ethereum · BNB · XRP · Solana · TRON · Hyperliquid · Zcash · LEO Token · Dogecoin
+
+In the dashboard you can remove any of them, add any other coin with the search box ("➕ Add any coin") or go back to the default list. In code, pass your own list of [CoinGecko coin ids](https://docs.coingecko.com/reference/coins-list):
+
+```python
+from crypto_pipeline.anomaly import analyze, update_history
+
+update_history(["cardano", "chainlink", "monero"])
+results = analyze(["cardano", "chainlink", "monero"])
+```
+
 ## Sample findings
 
-Results for Bitcoin, Ethereum, Solana, XRP and BNB over the last year. These are the five most anomalous days:
+Results for the default 10 coins over the last year. These are the five most anomalous days:
 
-| Coin | Date | Price (USD) | Daily return | Volume vs 30-day avg | Anomaly score |
-|---|---|---:|---:|---:|---:|
-| bitcoin | 2026-02-06 | 62,778.22 | −14.1% | ×2.7 | 0.758 |
-| binancecoin | 2026-02-06 | 606.90 | −12.8% | ×4.7 | 0.750 |
-| bitcoin | 2026-02-07 | 70,272.52 | +11.9% | ×2.5 | 0.744 |
-| ripple | 2026-02-07 | 1.46 | +20.5% | ×3.6 | 0.741 |
-| ripple | 2026-02-06 | 1.21 | −20.1% | ×2.7 | 0.740 |
+| Coin | Date | Price (USD) | Daily return | Volume vs 30-day avg | Anomaly score | Coins anomalous that day |
+|---|---|---:|---:|---:|---:|---:|
+| LEO Token | 2026-02-06 | 6.82 | −23.0% | ×3.5 | 0.814 | 8 of 10 |
+| LEO Token | 2026-02-07 | 7.91 | +16.0% | ×1.0 | 0.754 | 8 of 10 |
+| XRP | 2026-02-07 | 1.46 | +20.5% | ×3.6 | 0.740 | 8 of 10 |
+| TRON | 2026-11-01 | 0.30 | −7.8% | ×2.3 | 0.737 | 1 of 10 |
+| XRP | 2026-02-06 | 1.21 | −20.1% | ×2.7 | 0.731 | 8 of 10 |
 
-The model is trained separately for each coin. Even so, all five coins were flagged on 6–9 February 2026, a sharp crash followed by a rebound across the whole market. A second market-wide event shows up around 20–23 August 2026. Both appear as dark vertical bands in the dashboard's heatmap.
+The model is trained separately for each coin, yet **8 of the 10 coins** were flagged on 6–7 February 2026, a sharp crash followed by a rebound across the whole market. Other market-wide events appear around 20–23 August 2026 and on 5 December 2026 (6 coins, Bitcoin −14.2%). TRON on 1 November 2026 is the opposite case: an anomaly in a single coin while the rest of the market was calm. Market-wide events show up as dark vertical bands in the dashboard's heatmap.
 
 **Limitations to keep in mind**
 
@@ -98,7 +114,25 @@ python -m crypto_pipeline.anomaly
 python -m crypto_pipeline.pipeline
 ```
 
-The database is created at `data/crypto.db`. The free CoinGecko API is rate-limited, so the history download waits a few seconds between coins.
+The database is created at `data/crypto.db`. The free CoinGecko API is rate-limited, so the history download waits a few seconds between coins (about 30 s for 10 coins, longer if the API asks to slow down).
+
+### Configuration
+
+All settings are optional environment variables:
+
+| Variable | What it does |
+|---|---|
+| `COINGECKO_API_KEY` | A free [CoinGecko Demo API key](https://www.coingecko.com/en/api/pricing). Raises the rate limit, so downloads fail less often. |
+| `CRYPTO_PIPELINE_DB` | Path of the SQLite database used by the dashboard (default: `data/crypto.db`). |
+
+```powershell
+# Windows (PowerShell)
+$env:COINGECKO_API_KEY = "your-key"
+```
+```bash
+# macOS / Linux
+export COINGECKO_API_KEY="your-key"
+```
 
 ### Test and lint
 
@@ -112,12 +146,20 @@ ruff format --check .
 
 The dashboard is ready for [Streamlit Community Cloud](https://streamlit.io/cloud): create a new app from this repository with `app.py` as the entry point. `requirements.txt` installs the project and its dependencies. The database is not stored in Git, so the deployed app asks to download the data on its first run.
 
+To use an API key there, add it under the app's **Settings → Secrets**:
+
+```toml
+COINGECKO_API_KEY = "your-key"
+```
+
+Locally, the same line can go in `.streamlit/secrets.toml`, which is ignored by Git.
+
 ## Project structure
 
 ```
 ├── app.py                  # Streamlit dashboard
 ├── src/crypto_pipeline/
-│   ├── extract.py          # CoinGecko API calls
+│   ├── extract.py          # CoinGecko API calls (with retries)
 │   ├── transform.py        # Cleaning and typing with pandas
 │   ├── load.py             # SQLite storage
 │   ├── pipeline.py         # Runs extract → transform → load
@@ -136,6 +178,7 @@ The dashboard is ready for [Streamlit Community Cloud](https://streamlit.io/clou
 - [x] Anomaly detection with Isolation Forest
 - [x] Interactive dashboard with Streamlit and Plotly
 - [x] CI with GitHub Actions and ruff
+- [x] Configurable coins (top 10 by default, add any coin from the dashboard)
 - [ ] Public deployment on Streamlit Community Cloud
 - [ ] Scheduled daily data refresh
 

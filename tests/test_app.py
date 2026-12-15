@@ -1,6 +1,5 @@
-"""Test de humo del dashboard: la página se ejecuta sin errores, con y sin datos."""
+"""Tests de humo del dashboard: la página se ejecuta sin errores en distintos escenarios."""
 
-from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -9,21 +8,19 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from crypto_pipeline import anomaly
-from crypto_pipeline.load import load_price_history
+from crypto_pipeline.anomaly import DEFAULT_COINS
+from crypto_pipeline.load import load_coins, load_price_history
 
 APP_PATH = str(Path(__file__).resolve().parents[1] / "app.py")
 
 
 @pytest.fixture
-def use_db(monkeypatch):
-    """Hace que el dashboard lea de una base de datos de pruebas."""
-
-    def _use(db_path: Path) -> None:
-        monkeypatch.setattr(anomaly, "analyze", partial(anomaly.analyze, db_path=db_path))
-        st.cache_data.clear()  # que no reutilice resultados de otro test
-
-    return _use
+def db_path(tmp_path, monkeypatch) -> Path:
+    """Base de datos de pruebas, vacía; el dashboard la usa a través de CRYPTO_PIPELINE_DB."""
+    path = tmp_path / "test.db"
+    monkeypatch.setenv("CRYPTO_PIPELINE_DB", str(path))
+    st.cache_data.clear()  # que no reutilice resultados de otro test
+    return path
 
 
 def fake_history(coin_id: str, days: int = 120) -> pd.DataFrame:
@@ -39,28 +36,68 @@ def fake_history(coin_id: str, days: int = 120) -> pd.DataFrame:
     )
 
 
-def test_dashboard_without_data_asks_to_download(tmp_path, use_db):
-    use_db(tmp_path / "empty.db")
+def store(db_path: Path, coins: dict[str, str]) -> None:
+    """Guarda histórico falso y nombre para cada moneda {coin_id: nombre}."""
+    for coin_id in coins:
+        load_price_history(fake_history(coin_id), db_path)
+    load_coins(
+        pd.DataFrame({"coin_id": list(coins), "symbol": "X", "name": list(coins.values())}),
+        db_path,
+    )
 
-    at = AppTest.from_file(APP_PATH, default_timeout=30).run()
+
+def run_app() -> AppTest:
+    return AppTest.from_file(APP_PATH, default_timeout=30).run()
+
+
+def test_without_data_offers_to_download_the_top_10(db_path):
+    at = run_app()
 
     assert not at.exception
-    assert "no data yet" in at.info[0].value
-    assert any(b.label == "Download data" for b in at.button)
+    assert at.multiselect(key="coins").value == DEFAULT_COINS
+    assert "No data yet" in at.info[0].value
+    assert "LEO Token" in at.info[0].value  # nombre de respaldo antes de descargar
+    assert any(b.label == "Download data for 10 coins" for b in at.button)
 
 
-def test_dashboard_with_data_shows_metrics_and_charts(tmp_path, use_db):
-    db_path = tmp_path / "test.db"
-    for coin_id in ["bitcoin", "ethereum"]:
-        load_price_history(fake_history(coin_id), db_path)
-    use_db(db_path)
+def test_with_data_shows_metrics_charts_and_coin_names(db_path):
+    store(db_path, {"bitcoin": "Bitcoin", "ripple": "XRP"})
 
-    at = AppTest.from_file(APP_PATH, default_timeout=30).run()
+    at = run_app()
 
     assert not at.exception
     metrics = {m.label: m.value for m in at.metric}
     assert metrics["Days analyzed"] == str(120 - 29)
     assert len(at.get("plotly_chart")) == 2
+    # Monedas del top 10 sin datos: se avisa, pero se muestra lo que sí hay.
+    assert "No data yet" in at.info[0].value
+    assert at.selectbox(key="coin").options == ["Bitcoin", "XRP"]  # nombres, no ids
 
-    at.selectbox(key="coin").select("ethereum").run()
+    at.selectbox(key="coin").select("ripple").run()
     assert not at.exception
+    assert at.subheader[0].value == "XRP price and anomalous days"
+
+
+def test_user_can_choose_coins_and_reset(db_path):
+    store(db_path, {"bitcoin": "Bitcoin", "ripple": "XRP", "my-coin": "My Coin"})
+
+    at = run_app()
+    # Las opciones incluyen monedas añadidas antes (AppTest muestra la etiqueta visible).
+    assert "My Coin" in at.multiselect(key="coins").options
+
+    at.multiselect(key="coins").set_value(["my-coin", "ripple"]).run()
+    assert not at.exception
+    assert not at.info  # todas las elegidas tienen datos
+    assert at.selectbox(key="coin").options == ["My Coin", "XRP"]
+
+    next(b for b in at.button if b.label == "Reset to top 10").click().run()
+    assert at.multiselect(key="coins").value == DEFAULT_COINS
+
+
+def test_empty_selection_asks_for_a_coin(db_path):
+    at = run_app()
+
+    at.multiselect(key="coins").set_value([]).run()
+
+    assert not at.exception
+    assert "Select at least one coin" in at.info[0].value

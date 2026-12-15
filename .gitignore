@@ -11,8 +11,9 @@ __pycache__/
 # Datos generados (la base de datos se crea al ejecutar el pipeline)
 data/*.db
 
-# Variables de entorno
+# Variables de entorno y secretos (API keys)
 .env
+.streamlit/secrets.toml
 
 # Editor / sistema
 .vscode/
