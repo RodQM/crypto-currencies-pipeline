@@ -1,16 +1,50 @@
 [project]
-name = "crypto-pipeline"
+name = "crypto-anomaly-detector"
 version = "0.1.0"
-description = "Crypto market ETL pipeline with Isolation Forest anomaly detection and a Streamlit dashboard"
+description = "Find unusual days in the crypto market with an Isolation Forest model: command line tool, Streamlit dashboard and daily dataset"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Rodrigo Quiñones" }]
 requires-python = ">=3.11"
+keywords = [
+    "cryptocurrency",
+    "anomaly-detection",
+    "isolation-forest",
+    "coingecko",
+    "streamlit",
+    "data-pipeline",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Financial and Insurance Industry",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business :: Financial :: Investment",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+# Versiones mínimas comprobadas: la suite de tests pasa con exactamente estas versiones.
 dependencies = [
     "requests>=2.32",
     "pandas>=2.2",
     "scikit-learn>=1.5",
-    "streamlit>=1.40",
+    "streamlit>=1.49",
     "plotly>=5.24",
 ]
+
+[project.urls]
+Homepage = "https://github.com/RodQM/crypto-currencies-pipeline"
+"Live demo" = "https://crypto-currencies-pipeline-k85tnu2c7vyglt8mbpa9ff.streamlit.app"
+Dataset = "https://github.com/RodQM/crypto-currencies-pipeline/tree/data"
+Issues = "https://github.com/RodQM/crypto-currencies-pipeline/issues"
+Changelog = "https://github.com/RodQM/crypto-currencies-pipeline/releases"
 
 [project.scripts]
 crypto-anomalies = "crypto_pipeline.cli:main"
@@ -22,7 +56,7 @@ dev = [
 ]
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]  # 77+: licencia en formato SPDX (license = "MIT")
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]

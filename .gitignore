@@ -7,6 +7,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
+build/
+dist/
 
 # Datos generados (la base de datos se crea al ejecutar el pipeline)
 data/*.db

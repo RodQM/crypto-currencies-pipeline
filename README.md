@@ -2,14 +2,15 @@
 
 [![CI](https://github.com/RodQM/crypto-currencies-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/RodQM/crypto-currencies-pipeline/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/crypto-anomaly-detector)](https://pypi.org/project/crypto-anomaly-detector/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/RodQM/crypto-currencies-pipeline/blob/main/LICENSE)
 [![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://crypto-currencies-pipeline-k85tnu2c7vyglt8mbpa9ff.streamlit.app)
 
 An end-to-end data project that pulls cryptocurrency market data from the [CoinGecko API](https://www.coingecko.com/en/api), cleans it with **pandas**, stores it in **SQLite**, finds unusual market days with an **Isolation Forest** model (scikit-learn), and shows the results in an interactive **Streamlit** dashboard.
 
 **▶ Live demo: [crypto-currencies-pipeline-k85tnu2c7vyglt8mbpa9ff.streamlit.app](https://crypto-currencies-pipeline-k85tnu2c7vyglt8mbpa9ff.streamlit.app)**, no installation needed. The data is updated every day.
 
-[![Dashboard screenshot](docs/dashboard.png)](https://crypto-currencies-pipeline-k85tnu2c7vyglt8mbpa9ff.streamlit.app)
+[![Dashboard screenshot](https://raw.githubusercontent.com/RodQM/crypto-currencies-pipeline/main/docs/dashboard.png)](https://crypto-currencies-pipeline-k85tnu2c7vyglt8mbpa9ff.streamlit.app)
 
 ## Highlights
 
@@ -94,7 +95,7 @@ The model is trained separately for each coin, yet **8 of the 10 coins** were fl
 
 ## Daily dataset
 
-The history of the default 10 coins is published as plain CSV files and updated every day at 01:17 UTC by [`.github/workflows/update-data.yml`](.github/workflows/update-data.yml). You can use the files directly, without installing anything:
+The history of the default 10 coins is published as plain CSV files and updated every day at 01:17 UTC by [`.github/workflows/update-data.yml`](https://github.com/RodQM/crypto-currencies-pipeline/blob/main/.github/workflows/update-data.yml). You can use the files directly, without installing anything:
 
 | File | Columns |
 |---|---|
@@ -115,6 +116,17 @@ The files live on a separate `data` branch so the daily automatic commits never 
 Python 3.11+ · requests · pandas · NumPy · scikit-learn · SQLite · Streamlit · Plotly · pytest · ruff · GitHub Actions
 
 ## Getting started
+
+### Install from PyPI
+
+```bash
+pip install crypto-anomaly-detector
+crypto-anomalies analyze
+```
+
+Python 3.11 or newer. Using a [virtual environment](https://docs.python.org/3/library/venv.html) is recommended.
+
+### Install from source (to change the code)
 
 ```bash
 git clone https://github.com/RodQM/crypto-currencies-pipeline.git
@@ -215,6 +227,12 @@ Locally, the same line can go in `.streamlit/secrets.toml`, which is ignored by 
 
 The daily data job also accepts an optional key: add it as a repository secret named `COINGECKO_API_KEY` (**Settings → Secrets and variables → Actions**). To run the job by hand, open the **Actions** tab, choose **Update dataset** and click **Run workflow**.
 
+## Releasing a new version
+
+1. Update `version` in `pyproject.toml` (for example `0.2.0`) and push it to `main`.
+2. On GitHub, create a release with the tag `v0.2.0` (**Releases → Draft a new release**).
+3. The [publish workflow](https://github.com/RodQM/crypto-currencies-pipeline/blob/main/.github/workflows/publish.yml) runs the tests, checks that the tag matches the version, builds the package and publishes it to [PyPI](https://pypi.org/project/crypto-anomaly-detector/) with Trusted Publishing (no tokens stored in GitHub).
+
 ## Project structure
 
 ```
@@ -250,4 +268,4 @@ The daily data job also accepts an optional key: add it as a repository secret n
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/RodQM/crypto-currencies-pipeline/blob/main/LICENSE)

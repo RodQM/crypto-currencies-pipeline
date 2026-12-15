@@ -28,7 +28,7 @@ from crypto_pipeline.anomaly import DEFAULT_COINS, analyze, market_event_thresho
 from crypto_pipeline.dataset import DEFAULT_DATASET_URL, import_dataset
 from crypto_pipeline.load import DEFAULT_DB_PATH
 
-PACKAGE_NAME = "crypto-pipeline"
+PACKAGE_NAME = "crypto-anomaly-detector"  # nombre en PyPI (pip install ...)
 
 
 def package_version() -> str:
