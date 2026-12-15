@@ -36,7 +36,7 @@ def transform_markets(raw: list[dict]) -> pd.DataFrame:
     # 1. Validar que la API trajo las columnas que esperamos.
     missing = set(COLUMNS) - set(df.columns)
     if missing:
-        raise ValueError(f"Faltan columnas en los datos de la API: {sorted(missing)}")
+        raise ValueError(f"Columns missing from the API data: {sorted(missing)}")
 
     # 2. Quedarnos solo con las columnas útiles.
     df = df[COLUMNS].copy()
@@ -70,7 +70,7 @@ def transform_market_chart(raw: dict, coin_id: str) -> pd.DataFrame:
         ("total_volumes", "total_volume"),
     ):
         if key not in raw:
-            raise ValueError(f"Falta '{key}' en los datos de la API")
+            raise ValueError(f"'{key}' is missing from the API data")
         # Cada elemento es [timestamp_en_milisegundos, valor].
         s = pd.DataFrame(raw[key], columns=["timestamp", column]).set_index("timestamp")[column]
         series[column] = s

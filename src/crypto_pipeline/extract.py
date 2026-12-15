@@ -45,7 +45,7 @@ def _get(path: str, params: dict) -> Any:
         if response.status_code != 429 or attempt == MAX_RETRIES:
             break
         wait = _retry_wait(response, attempt)
-        logger.warning("Límite de peticiones de CoinGecko: reintentando en %.0f s...", wait)
+        logger.warning("CoinGecko rate limit reached: retrying in %.0f s...", wait)
         time.sleep(wait)
     response.raise_for_status()
     return response.json()

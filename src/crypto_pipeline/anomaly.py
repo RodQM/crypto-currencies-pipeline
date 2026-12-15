@@ -125,24 +125,24 @@ def update_history(
         found = {m["id"] for m in markets}
         for coin_id in coins:
             if coin_id not in found:
-                logger.error("La moneda '%s' no existe en CoinGecko, se omite.", coin_id)
+                logger.error("Coin '%s' was not found on CoinGecko, skipping it.", coin_id)
                 failed.append(coin_id)
         coins = [c for c in coins if c in found]
     except requests.RequestException as exc:
         # Sin catálogo seguimos igual: el dashboard mostrará el id en lugar del nombre.
-        logger.warning("No se pudo obtener el catálogo de monedas: %s", exc)
+        logger.warning("Could not fetch coin names: %s", exc)
 
     for coin_id in coins:
         time.sleep(pause)  # respetar el límite de peticiones de la API gratuita
-        logger.info("Descargando histórico de %s...", coin_id)
+        logger.info("Downloading history for %s...", coin_id)
         try:
             df = transform_market_chart(fetch_market_chart(coin_id), coin_id)
         except (requests.RequestException, ValueError) as exc:
-            logger.error("  No se pudo descargar %s: %s", coin_id, exc)
+            logger.error("  Could not download %s: %s", coin_id, exc)
             failed.append(coin_id)
             continue
         changed = load_price_history(df, db_path)
-        logger.info("  %d días guardados/actualizados", changed)
+        logger.info("  %d days saved or updated", changed)
     return failed
 
 
@@ -163,7 +163,7 @@ def analyze(
         features = build_features(history)
         if len(features) < MIN_DAYS:
             logger.warning(
-                "Histórico insuficiente para %s (%d días), se omite.", coin_id, len(features)
+                "Not enough history for %s (%d days), skipping it.", coin_id, len(features)
             )
             continue
         results.append(detect_anomalies(features, contamination=contamination))
@@ -192,30 +192,10 @@ def add_market_events(results: pd.DataFrame, min_coins: int = 2) -> pd.DataFrame
 
 
 if __name__ == "__main__":
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s | %(levelname)s | %(message)s",
-        datefmt="%H:%M:%S",
-    )
-    failed = update_history()
-    if failed:
-        print(f"\nAviso: no se pudieron descargar {', '.join(failed)} (se usan datos guardados).")
-    results = analyze()
-    if results.empty:
-        raise SystemExit("No hay datos para analizar.")
+    # Atajo histórico: equivale a `crypto-anomalies analyze --update` + `events`.
+    import sys
 
-    anomalies = results[results["is_anomaly"]].sort_values("anomaly_score", ascending=False)
-    print(f"\n{len(anomalies)} días anómalos detectados de {len(results)} analizados.\n")
-    print("Top 10 más anómalos:")
-    cols = ["coin_id", "date", "price", "return_1d", "volume_ratio_30d", "anomaly_score"]
-    top = anomalies[cols].head(10).copy()
-    top["date"] = top["date"].dt.strftime("%Y-%m-%d")
-    top["return_1d"] = (np.exp(top["return_1d"]) - 1).map("{:+.1%}".format)
-    top["volume_ratio_30d"] = np.exp(top["volume_ratio_30d"]).map("x{:.1f}".format)
-    print(top.to_string(index=False))
+    from crypto_pipeline.cli import main
 
-    threshold = market_event_threshold(results["coin_id"].nunique())
-    events = results[results["market_event"]].groupby("date")["coin_id"].apply(", ".join)
-    print(f"\n{events.size} días con evento de mercado ({threshold}+ monedas anómalas a la vez):")
-    for date, coins in events.items():
-        print(f"  {date:%Y-%m-%d}: {coins}")
+    code = main(["analyze", "--update"])
+    sys.exit(code or main(["events", "--offline"]))

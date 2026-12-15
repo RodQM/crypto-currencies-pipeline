@@ -1,13 +1,27 @@
 """Etapa 3 - Load: guarda los datos limpios en una base de datos SQLite."""
 
+import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
 import pandas as pd
 
-# Ruta por defecto: <raíz del proyecto>/data/crypto.db
-DEFAULT_DB_PATH = Path(__file__).resolve().parents[2] / "data" / "crypto.db"
+
+def default_data_dir() -> Path:
+    """Carpeta de datos por defecto.
+
+    - Desde el código fuente (existe pyproject.toml): <raíz del proyecto>/data
+    - Instalado con pip: ~/.crypto-anomalies (la carpeta del paquete no es para datos)
+    """
+    repo_root = Path(__file__).resolve().parents[2]
+    if (repo_root / "pyproject.toml").exists():
+        return repo_root / "data"
+    return Path.home() / ".crypto-anomalies"
+
+
+# Ruta por defecto de la base de datos; se puede cambiar con CRYPTO_PIPELINE_DB.
+DEFAULT_DB_PATH = Path(os.environ.get("CRYPTO_PIPELINE_DB", default_data_dir() / "crypto.db"))
 
 CREATE_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS market_snapshots (

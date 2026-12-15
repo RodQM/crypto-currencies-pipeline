@@ -21,7 +21,8 @@ An end-to-end data project that pulls cryptocurrency market data from the [CoinG
 - **Resilient:** when CoinGecko's rate limit kicks in, requests are retried automatically with increasing waits. If a coin still fails, the download logs it and continues with the rest. Days with zero trading volume are dropped so they cannot break the model.
 - **Interactive dashboard:** price chart with the anomalous days marked, a heatmap of anomaly scores for every coin, and a sortable table.
 - **Daily open dataset:** a scheduled GitHub Actions job downloads the new data every day and publishes it as CSV on the [`data` branch](https://github.com/RodQM/crypto-currencies-pipeline/tree/data). The dashboard reads it from there, so visitors don't use up the CoinGecko rate limit.
-- **Quality checks:** 55 pytest tests (offline, on synthetic data and temporary databases), ruff for linting and formatting, and GitHub Actions running everything on Python 3.11–3.13.
+- **Command line tool:** `crypto-anomalies analyze`, `events`, `update` and `dashboard`, with CSV and JSON export.
+- **Quality checks:** 76 pytest tests (offline, on synthetic data and temporary databases), ruff for linting and formatting, and GitHub Actions running everything on Python 3.11–3.13.
 
 ## How it works
 
@@ -42,7 +43,8 @@ CoinGecko API ──► dataset.py ──► history.csv + coins.csv on the `dat
 | Load | `load.py` | Writes to three SQLite tables, `market_snapshots`, `price_history` and `coins`, inside transactions. |
 | Model | `anomaly.py` | Builds features, then trains one Isolation Forest per coin, gives each day an anomaly score and marks market-wide events. |
 | Dataset | `dataset.py` | Keeps the daily CSV dataset: reads it, adds the new days and writes it back. |
-| Dashboard | `app.py` | Streamlit and Plotly front end: choose the coins, add new ones, tune the model and refresh the data. |
+| Dashboard | `dashboard.py` | Streamlit and Plotly front end: choose the coins, add new ones, tune the model and refresh the data. |
+| Command line | `cli.py` | The `crypto-anomalies` command. |
 
 ### Features used by the model
 
@@ -127,20 +129,50 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-### Run
+### Command line
+
+Installing the project adds the `crypto-anomalies` command:
 
 ```bash
-# Interactive dashboard (downloads the data on first use)
-streamlit run app.py
+# Most anomalous days of the top 10 (uses the daily dataset, so it is instant)
+crypto-anomalies analyze
 
-# Command line: download one year of daily history and print the anomalies
-python -m crypto_pipeline.anomaly
+# Days when several coins were anomalous at once
+crypto-anomalies events
 
-# Save a snapshot of the top 100 coins to SQLite
-python -m crypto_pipeline.pipeline
+# Any coins you like (downloads them from CoinGecko first)
+crypto-anomalies analyze --coins cardano,monero,chainlink --update
+
+# Save every analyzed day to a file (.csv or .json)
+crypto-anomalies analyze --output anomalies.csv
+
+# Open the interactive dashboard in your browser
+crypto-anomalies dashboard
 ```
 
-The database is created at `data/crypto.db`. The free CoinGecko API is rate-limited, so the history download waits a few seconds between coins (about 30 s for 10 coins, longer if the API asks to slow down).
+```
+$ crypto-anomalies analyze --top 3
+110 anomalous days out of 3415 analyzed (10 coins, data up to 2026-12-15).
+
+Top 3 most anomalous days:
+     coin       date price_usd daily_return volume_vs_avg score  coins_that_day
+leo-token 2026-02-06      6.82       -23.0%          x3.5 0.814               8
+leo-token 2026-02-07      7.91       +16.0%          x1.0 0.754               8
+   ripple 2026-02-07      1.46       +20.5%          x3.6 0.740               8
+```
+
+| Command | What it does | Useful options |
+|---|---|---|
+| `analyze` | Lists the most anomalous days | `--coins`, `--contamination`, `--top`, `--output`, `--update`, `--offline` |
+| `events` | Lists market-wide events | `--coins`, `--contamination`, `--update`, `--offline` |
+| `update` | Downloads one year of daily data from CoinGecko | `--coins` |
+| `dashboard` | Starts the dashboard and opens it in the browser | `--port`, `--no-browser` |
+
+Run `crypto-anomalies <command> --help` for every option. By default, `analyze` and `events` load the public daily dataset (no API calls); `--update` downloads fresh data from CoinGecko instead, and `--offline` only uses what is already saved.
+
+The database is stored in `data/crypto.db` when you run the project from the source code, and in `~/.crypto-anomalies/crypto.db` when it is installed as a package. The free CoinGecko API is rate-limited, so downloads wait a few seconds between coins (about 30 s for 10 coins, longer if the API asks to slow down).
+
+You can also start the dashboard with `streamlit run app.py`, or save a snapshot of the top 100 coins with `python -m crypto_pipeline.pipeline`.
 
 ### Configuration
 
@@ -149,7 +181,7 @@ All settings are optional environment variables:
 | Variable | What it does |
 |---|---|
 | `COINGECKO_API_KEY` | A free [CoinGecko Demo API key](https://www.coingecko.com/en/api/pricing). Raises the rate limit, so downloads fail less often. |
-| `CRYPTO_PIPELINE_DB` | Path of the SQLite database used by the dashboard (default: `data/crypto.db`). |
+| `CRYPTO_PIPELINE_DB` | Path of the SQLite database (default: see above). |
 | `CRYPTO_PIPELINE_DATASET` | Where the dashboard loads the daily dataset from: a URL or a local folder (default: the `data` branch on GitHub). |
 
 ```powershell
@@ -186,14 +218,16 @@ The daily data job also accepts an optional key: add it as a repository secret n
 ## Project structure
 
 ```
-├── app.py                  # Streamlit dashboard
+├── app.py                  # Entry point for `streamlit run app.py` and Streamlit Cloud
 ├── src/crypto_pipeline/
 │   ├── extract.py          # CoinGecko API calls (with retries)
 │   ├── transform.py        # Cleaning and typing with pandas
 │   ├── load.py             # SQLite storage
 │   ├── pipeline.py         # Runs extract → transform → load
 │   ├── anomaly.py          # Features, Isolation Forest, market-wide events
-│   └── dataset.py          # Daily CSV dataset (used by GitHub Actions)
+│   ├── dataset.py          # Daily CSV dataset (used by GitHub Actions)
+│   ├── dashboard.py        # Streamlit dashboard
+│   └── cli.py              # `crypto-anomalies` command
 ├── tests/                  # pytest suite
 ├── .github/workflows/      # CI (ruff + pytest) and the daily data update
 ├── data/                   # Local SQLite database (not tracked by Git)
@@ -211,6 +245,8 @@ The daily data job also accepts an optional key: add it as a repository secret n
 - [x] Configurable coins (top 10 by default, add any coin from the dashboard)
 - [x] Public deployment on [Streamlit Community Cloud](https://crypto-currencies-pipeline-k85tnu2c7vyglt8mbpa9ff.streamlit.app)
 - [x] Scheduled daily data refresh (GitHub Actions → `data` branch)
+- [x] Command line tool (`crypto-anomalies`)
+- [ ] Publish on PyPI (`pip install`)
 
 ## License
 

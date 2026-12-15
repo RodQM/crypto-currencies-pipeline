@@ -12,16 +12,16 @@ logger = logging.getLogger(__name__)
 
 def run_pipeline(per_page: int = 100, db_path: Path = DEFAULT_DB_PATH) -> int:
     """Ejecuta el pipeline de principio a fin y devuelve las filas nuevas guardadas."""
-    logger.info("Extrayendo %d monedas de CoinGecko...", per_page)
+    logger.info("Extracting %d coins from CoinGecko...", per_page)
     raw = fetch_markets(per_page=per_page)
 
-    logger.info("Transformando %d registros...", len(raw))
+    logger.info("Transforming %d records...", len(raw))
     df = transform_markets(raw)
 
-    logger.info("Guardando en %s...", db_path)
+    logger.info("Saving to %s...", db_path)
     inserted = load_snapshots(df, db_path)
 
-    logger.info("Listo: %d filas nuevas, %d ya existían.", inserted, len(df) - inserted)
+    logger.info("Done: %d new rows, %d already existed.", inserted, len(df) - inserted)
     return inserted
 
 

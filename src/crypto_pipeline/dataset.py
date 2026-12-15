@@ -67,7 +67,7 @@ def _read_csv(source: Path | str, name: str) -> pd.DataFrame | None:
         try:
             return pd.read_csv(f"{source.rstrip('/')}/{name}")
         except (urllib.error.URLError, OSError) as exc:
-            logger.warning("No se pudo leer %s/%s: %s", source, name, exc)
+            logger.warning("Could not read %s/%s: %s", source, name, exc)
             return None
     path = Path(source) / name
     return pd.read_csv(path) if path.exists() else None
@@ -109,12 +109,12 @@ def update_dataset(
 ) -> list[str]:
     """CSV -> SQLite -> descarga de CoinGecko -> CSV. Devuelve las monedas que fallaron."""
     imported = import_dataset(db_path, data_dir)
-    logger.info("Leídas %d filas del dataset existente.", imported)
+    logger.info("Read %d rows from the existing dataset.", imported)
 
     failed = update_history(coins, db_path=db_path, pause=pause)
 
     exported = export_dataset(db_path, data_dir, coins)
-    logger.info("Dataset escrito: %d filas, datos hasta %s.", exported, latest_date(db_path))
+    logger.info("Dataset written: %d rows, data up to %s.", exported, latest_date(db_path))
     return failed
 
 
@@ -134,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if failed:
         # Formato que GitHub Actions muestra como aviso en el resumen de la ejecución.
-        print(f"::warning::No se pudieron actualizar: {', '.join(failed)}")
+        print(f"::warning::Could not update: {', '.join(failed)}")
     # Solo es un error si no se actualizó ninguna moneda: lo demás se guarda igualmente.
     return 1 if len(failed) == len(DEFAULT_COINS) else 0
 
