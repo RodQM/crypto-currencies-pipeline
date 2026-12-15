@@ -4,6 +4,7 @@ Ejecutar con:  streamlit run app.py
 """
 
 import os
+import time
 from pathlib import Path
 
 import numpy as np
@@ -18,12 +19,17 @@ from crypto_pipeline.anomaly import (
     market_event_threshold,
     update_history,
 )
+from crypto_pipeline.dataset import DEFAULT_DATASET_URL, import_dataset
 from crypto_pipeline.extract import API_KEY_ENV, search_coins
-from crypto_pipeline.load import DEFAULT_DB_PATH, read_coins, stored_coin_ids
+from crypto_pipeline.load import read_coins, stored_coin_ids
 
 DOWNLOAD_PAUSE_SECONDS = 3
-# Ruta de la base de datos: configurable con la variable de entorno CRYPTO_PIPELINE_DB.
-DB_PATH = Path(os.environ.get("CRYPTO_PIPELINE_DB", DEFAULT_DB_PATH))
+# Rutas relativas a este archivo (no al paquete instalado, que en Streamlit Cloud vive en
+# site-packages). Se pueden cambiar con variables de entorno.
+DATA_DIR = Path(__file__).resolve().parent / "data"
+DB_PATH = Path(os.environ.get("CRYPTO_PIPELINE_DB", DATA_DIR / "crypto.db"))
+# Dataset diario del top 10: la rama `data` del repositorio (URL) o una carpeta local.
+DATASET_SOURCE = os.environ.get("CRYPTO_PIPELINE_DATASET", DEFAULT_DATASET_URL)
 
 # Paleta: una sola serie (azul) + color de estado "crítico" para las anomalías.
 PRICE_COLOR = "#257de0"
@@ -49,8 +55,11 @@ except Exception:  # sin archivo secrets.toml, st.secrets lanza una excepción
 
 
 @st.cache_data(show_spinner=False)
-def load_results(coins: tuple[str, ...], contamination: float, db_path: Path) -> pd.DataFrame:
-    """Ejecuta el modelo (en caché: solo se recalcula si cambian las monedas o el parámetro)."""
+def load_results(
+    coins: tuple[str, ...], contamination: float, db_path: Path, data_version: int
+) -> pd.DataFrame:
+    """Ejecuta el modelo (en caché: solo se recalcula si cambian las monedas, el parámetro
+    o los datos; `data_version` solo sirve para renovar la caché cada hora)."""
     results = analyze(list(coins), db_path=db_path, contamination=contamination)
     if results.empty:
         return results
@@ -58,6 +67,15 @@ def load_results(coins: tuple[str, ...], contamination: float, db_path: Path) ->
     results["return_pct"] = np.exp(results["return_1d"]) - 1
     results["volume_x"] = np.exp(results["volume_ratio_30d"])
     return results
+
+
+@st.cache_resource(show_spinner="Loading the daily dataset...")
+def seed_from_dataset(db_path: Path, source: str, hour: int) -> int:
+    """Carga el dataset diario en la base de datos.
+
+    En caché por hora: se descarga como mucho una vez por hora, la vea quien la vea.
+    """
+    return import_dataset(db_path, source)
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -233,6 +251,9 @@ st.caption(
     "price move, volatility and trading volume look unusual for each coin."
 )
 
+HOUR = int(time.time() // 3600)
+seed_from_dataset(DB_PATH, DATASET_SOURCE, HOUR)
+
 NAMES = coin_names()
 st.session_state.setdefault("coins", list(DEFAULT_COINS))
 
@@ -293,7 +314,10 @@ with st.sidebar:
         width="stretch",
         disabled=not selected,
     )
-    st.caption("[Source code on GitHub](https://github.com/RodQM/Crypto_currencys_AI)")
+    st.caption(
+        "The top 10 data is updated automatically every day. "
+        "[Source code on GitHub](https://github.com/RodQM/Crypto_currencys_AI)"
+    )
 
 if msg := st.session_state.pop("flash", None):
     st.warning(msg)
@@ -313,7 +337,7 @@ if missing:
         type="primary",
     )
 
-results = load_results(tuple(selected), contamination, DB_PATH)
+results = load_results(tuple(selected), contamination, DB_PATH, HOUR)
 if results.empty:
     st.stop()
 

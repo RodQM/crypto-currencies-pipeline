@@ -1,0 +1,59 @@
+name: Update dataset
+
+# Cada día descarga los datos nuevos del top 10 y los guarda en la rama `data`.
+# El dashboard lee de esa rama, así que no tiene que llamar a la API de CoinGecko.
+on:
+  schedule:
+    - cron: "17 1 * * *" # todos los días a las 01:17 UTC (el día anterior ya está cerrado)
+  workflow_dispatch: # botón "Run workflow" en la pestaña Actions, para lanzarlo a mano
+
+permissions:
+  contents: write # necesario para hacer push a la rama `data`
+
+concurrency:
+  group: update-dataset # nunca dos actualizaciones a la vez
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out the code (main)
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install the project
+        run: pip install .
+
+      - name: Check out the data branch into ./dataset
+        run: |
+          if git fetch --depth=1 origin data; then
+            git worktree add -B data dataset FETCH_HEAD
+          else
+            echo "The data branch does not exist yet: creating it."
+            git worktree add --orphan -b data dataset
+          fi
+
+      - name: Download new data
+        env:
+          # Opcional: crea el secreto COINGECKO_API_KEY en Settings → Secrets and variables
+          COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+        run: python -m crypto_pipeline.dataset update --data-dir dataset --db "$RUNNER_TEMP/crypto.db"
+
+      - name: Commit and push if the data changed
+        working-directory: dataset
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add history.csv coins.csv
+          if git diff --cached --quiet; then
+            echo "No new data."
+          else
+            git commit -m "data: update $(date -u +%Y-%m-%d)"
+            git push origin data
+          fi

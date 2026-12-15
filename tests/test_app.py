@@ -9,6 +9,7 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from crypto_pipeline.anomaly import DEFAULT_COINS
+from crypto_pipeline.dataset import export_dataset
 from crypto_pipeline.load import load_coins, load_price_history
 
 APP_PATH = str(Path(__file__).resolve().parents[1] / "app.py")
@@ -19,7 +20,10 @@ def db_path(tmp_path, monkeypatch) -> Path:
     """Base de datos de pruebas, vacía; el dashboard la usa a través de CRYPTO_PIPELINE_DB."""
     path = tmp_path / "test.db"
     monkeypatch.setenv("CRYPTO_PIPELINE_DB", str(path))
+    # Dataset en una carpeta local (vacía salvo que el test exporte uno): sin internet.
+    monkeypatch.setenv("CRYPTO_PIPELINE_DATASET", str(tmp_path / "dataset"))
     st.cache_data.clear()  # que no reutilice resultados de otro test
+    st.cache_resource.clear()
     return path
 
 
@@ -101,3 +105,16 @@ def test_empty_selection_asks_for_a_coin(db_path):
 
     assert not at.exception
     assert "Select at least one coin" in at.info[0].value
+
+
+def test_dashboard_loads_the_csv_dataset_without_calling_the_api(db_path, tmp_path):
+    # Se prepara un dataset en CSV en otra base de datos y se exporta.
+    source_db = tmp_path / "source.db"
+    store(source_db, {"bitcoin": "Bitcoin", "ethereum": "Ethereum"})
+    export_dataset(source_db, tmp_path / "dataset", coins=["bitcoin", "ethereum"])
+
+    at = run_app()
+
+    assert not at.exception
+    assert at.selectbox(key="coin").options == ["Bitcoin", "Ethereum"]
+    assert {m.label: m.value for m in at.metric}["Days analyzed"] == str(120 - 29)

@@ -17,7 +17,8 @@ An end-to-end data project that pulls cryptocurrency market data from the [CoinG
 - **Market-wide events:** when at least a quarter of the analyzed coins (minimum 2) are anomalous on the same day, the day is marked as an event affecting the whole market, not just one coin.
 - **Resilient:** when CoinGecko's rate limit kicks in, requests are retried automatically with increasing waits. If a coin still fails, the download logs it and continues with the rest. Days with zero trading volume are dropped so they cannot break the model.
 - **Interactive dashboard:** price chart with the anomalous days marked, a heatmap of anomaly scores for every coin, and a sortable table.
-- **Quality checks:** 43 pytest tests (offline, on synthetic data and temporary databases), ruff for linting and formatting, and GitHub Actions running everything on Python 3.11–3.13.
+- **Daily open dataset:** a scheduled GitHub Actions job downloads the new data every day and publishes it as CSV on the [`data` branch](https://github.com/RodQM/Crypto_currencys_AI/tree/data). The dashboard reads it from there, so visitors don't use up the CoinGecko rate limit.
+- **Quality checks:** 55 pytest tests (offline, on synthetic data and temporary databases), ruff for linting and formatting, and GitHub Actions running everything on Python 3.11–3.13.
 
 ## How it works
 
@@ -26,6 +27,9 @@ CoinGecko API ──► extract.py ──► transform.py ──► load.py ─�
                                                                   │
                                                                   ▼
                                     anomaly.py (Isolation Forest) ──► app.py (Streamlit)
+
+Every day (GitHub Actions):
+CoinGecko API ──► dataset.py ──► history.csv + coins.csv on the `data` branch ──► app.py
 ```
 
 | Stage | Module | What it does |
@@ -34,6 +38,7 @@ CoinGecko API ──► extract.py ──► transform.py ──► load.py ─�
 | Transform | `transform.py` | Checks the API response, keeps the useful columns, sets data types, removes duplicates and drops the incomplete current day. |
 | Load | `load.py` | Writes to three SQLite tables, `market_snapshots`, `price_history` and `coins`, inside transactions. |
 | Model | `anomaly.py` | Builds features, then trains one Isolation Forest per coin, gives each day an anomaly score and marks market-wide events. |
+| Dataset | `dataset.py` | Keeps the daily CSV dataset: reads it, adds the new days and writes it back. |
 | Dashboard | `app.py` | Streamlit and Plotly front end: choose the coins, add new ones, tune the model and refresh the data. |
 
 ### Features used by the model
@@ -82,6 +87,24 @@ The model is trained separately for each coin, yet **8 of the 10 coins** were fl
 - Rolling features stay high for several days after a shock, so one event often flags a few consecutive days.
 - This is an exploratory tool, not trading advice.
 
+## Daily dataset
+
+The history of the default 10 coins is published as plain CSV files and updated every day at 01:17 UTC by [`.github/workflows/update-data.yml`](.github/workflows/update-data.yml). You can use the files directly, without installing anything:
+
+| File | Columns |
+|---|---|
+| [`history.csv`](https://raw.githubusercontent.com/RodQM/Crypto_currencys_AI/data/history.csv) | `coin_id`, `date` (UTC, `YYYY-MM-DD`), `price`, `market_cap`, `total_volume` (USD) |
+| [`coins.csv`](https://raw.githubusercontent.com/RodQM/Crypto_currencys_AI/data/coins.csv) | `coin_id`, `symbol`, `name` |
+
+```python
+import pandas as pd
+
+url = "https://raw.githubusercontent.com/RodQM/Crypto_currencys_AI/data/history.csv"
+history = pd.read_csv(url, parse_dates=["date"])
+```
+
+The files live on a separate `data` branch so the daily automatic commits never mix with the code history on `main`. Data provided by [CoinGecko](https://www.coingecko.com/): check their terms of use before reusing it.
+
 ## Tech stack
 
 Python 3.11+ · requests · pandas · NumPy · scikit-learn · SQLite · Streamlit · Plotly · pytest · ruff · GitHub Actions
@@ -124,6 +147,7 @@ All settings are optional environment variables:
 |---|---|
 | `COINGECKO_API_KEY` | A free [CoinGecko Demo API key](https://www.coingecko.com/en/api/pricing). Raises the rate limit, so downloads fail less often. |
 | `CRYPTO_PIPELINE_DB` | Path of the SQLite database used by the dashboard (default: `data/crypto.db`). |
+| `CRYPTO_PIPELINE_DATASET` | Where the dashboard loads the daily dataset from: a URL or a local folder (default: the `data` branch on GitHub). |
 
 ```powershell
 # Windows (PowerShell)
@@ -154,6 +178,8 @@ COINGECKO_API_KEY = "your-key"
 
 Locally, the same line can go in `.streamlit/secrets.toml`, which is ignored by Git.
 
+The daily data job also accepts an optional key: add it as a repository secret named `COINGECKO_API_KEY` (**Settings → Secrets and variables → Actions**). To run the job by hand, open the **Actions** tab, choose **Update dataset** and click **Run workflow**.
+
 ## Project structure
 
 ```
@@ -163,9 +189,10 @@ Locally, the same line can go in `.streamlit/secrets.toml`, which is ignored by 
 │   ├── transform.py        # Cleaning and typing with pandas
 │   ├── load.py             # SQLite storage
 │   ├── pipeline.py         # Runs extract → transform → load
-│   └── anomaly.py          # Features, Isolation Forest, market-wide events
+│   ├── anomaly.py          # Features, Isolation Forest, market-wide events
+│   └── dataset.py          # Daily CSV dataset (used by GitHub Actions)
 ├── tests/                  # pytest suite
-├── .github/workflows/      # CI: ruff + pytest
+├── .github/workflows/      # CI (ruff + pytest) and the daily data update
 ├── data/                   # Local SQLite database (not tracked by Git)
 ├── docs/                   # README images
 └── pyproject.toml          # Dependencies and tool configuration
@@ -180,7 +207,7 @@ Locally, the same line can go in `.streamlit/secrets.toml`, which is ignored by 
 - [x] CI with GitHub Actions and ruff
 - [x] Configurable coins (top 10 by default, add any coin from the dashboard)
 - [ ] Public deployment on Streamlit Community Cloud
-- [ ] Scheduled daily data refresh
+- [x] Scheduled daily data refresh (GitHub Actions → `data` branch)
 
 ## License
 
