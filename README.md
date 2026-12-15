@@ -1,6 +1,6 @@
 # Crypto Market Anomalies Detector
 
-[![CI](https://github.com/RodQM/Crypto_currencys_AI/actions/workflows/ci.yml/badge.svg)](https://github.com/RodQM/Crypto_currencys_AI/actions/workflows/ci.yml)
+[![CI](https://github.com/RodQM/crypto-currencies-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/RodQM/crypto-currencies-pipeline/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -17,7 +17,7 @@ An end-to-end data project that pulls cryptocurrency market data from the [CoinG
 - **Market-wide events:** when at least a quarter of the analyzed coins (minimum 2) are anomalous on the same day, the day is marked as an event affecting the whole market, not just one coin.
 - **Resilient:** when CoinGecko's rate limit kicks in, requests are retried automatically with increasing waits. If a coin still fails, the download logs it and continues with the rest. Days with zero trading volume are dropped so they cannot break the model.
 - **Interactive dashboard:** price chart with the anomalous days marked, a heatmap of anomaly scores for every coin, and a sortable table.
-- **Daily open dataset:** a scheduled GitHub Actions job downloads the new data every day and publishes it as CSV on the [`data` branch](https://github.com/RodQM/Crypto_currencys_AI/tree/data). The dashboard reads it from there, so visitors don't use up the CoinGecko rate limit.
+- **Daily open dataset:** a scheduled GitHub Actions job downloads the new data every day and publishes it as CSV on the [`data` branch](https://github.com/RodQM/crypto-currencies-pipeline/tree/data). The dashboard reads it from there, so visitors don't use up the CoinGecko rate limit.
 - **Quality checks:** 55 pytest tests (offline, on synthetic data and temporary databases), ruff for linting and formatting, and GitHub Actions running everything on Python 3.11–3.13.
 
 ## How it works
@@ -93,13 +93,13 @@ The history of the default 10 coins is published as plain CSV files and updated 
 
 | File | Columns |
 |---|---|
-| [`history.csv`](https://raw.githubusercontent.com/RodQM/Crypto_currencys_AI/data/history.csv) | `coin_id`, `date` (UTC, `YYYY-MM-DD`), `price`, `market_cap`, `total_volume` (USD) |
-| [`coins.csv`](https://raw.githubusercontent.com/RodQM/Crypto_currencys_AI/data/coins.csv) | `coin_id`, `symbol`, `name` |
+| [`history.csv`](https://raw.githubusercontent.com/RodQM/crypto-currencies-pipeline/data/history.csv) | `coin_id`, `date` (UTC, `YYYY-MM-DD`), `price`, `market_cap`, `total_volume` (USD) |
+| [`coins.csv`](https://raw.githubusercontent.com/RodQM/crypto-currencies-pipeline/data/coins.csv) | `coin_id`, `symbol`, `name` |
 
 ```python
 import pandas as pd
 
-url = "https://raw.githubusercontent.com/RodQM/Crypto_currencys_AI/data/history.csv"
+url = "https://raw.githubusercontent.com/RodQM/crypto-currencies-pipeline/data/history.csv"
 history = pd.read_csv(url, parse_dates=["date"])
 ```
 
@@ -112,8 +112,8 @@ Python 3.11+ · requests · pandas · NumPy · scikit-learn · SQLite · Streaml
 ## Getting started
 
 ```bash
-git clone https://github.com/RodQM/Crypto_currencys_AI.git
-cd Crypto_currencys_AI
+git clone https://github.com/RodQM/crypto-currencies-pipeline.git
+cd crypto-currencies-pipeline
 
 python -m venv .venv
 # Windows

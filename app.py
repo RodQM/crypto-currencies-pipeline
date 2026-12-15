@@ -316,7 +316,7 @@ with st.sidebar:
     )
     st.caption(
         "The top 10 data is updated automatically every day. "
-        "[Source code on GitHub](https://github.com/RodQM/Crypto_currencys_AI)"
+        "[Source code on GitHub](https://github.com/RodQM/crypto-currencies-pipeline)"
     )
 
 if msg := st.session_state.pop("flash", None):

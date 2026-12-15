@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_DATASET_DIR = DEFAULT_DB_PATH.parent
 # Rama `data` del repositorio, servida como archivos "raw" por GitHub.
-DEFAULT_DATASET_URL = "https://raw.githubusercontent.com/RodQM/Crypto_currencys_AI/data"
+DEFAULT_DATASET_URL = "https://raw.githubusercontent.com/RodQM/crypto-currencies-pipeline/data"
 HISTORY_FILE = "history.csv"
 COINS_FILE = "coins.csv"
 
